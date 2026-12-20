@@ -21,12 +21,21 @@ def initial_session_defaults():
         "plan_sets": 3,
         "plan_reps": 10,
 
-        # Common Angles
+        # Common Angles & Hold Time
         "knee_angle": 0,
         "back_angle": 0,
         "elbow_angle": 0,
         "front_knee_angle": 0,
         "torso_angle": 0,
+        "arm_angle": 0,
+        "leg_spread": 0.0,
+        "knee_drive_angle": 0,
+        "body_angle": 0,
+        "hold_seconds": 0,
+        "standing_angle": 0,
+        "bent_knee_angle": 0,
+        "hip_apex_angle": 0,
+        "leg_angle": 0,
 
         # Status fields
         "depth_status": "N/A",
@@ -37,6 +46,10 @@ def initial_session_defaults():
         "extension_status": "N/A",
         "back_arch_status": "N/A",
         "balance_status": "N/A",
+        "jack_status": "N/A",
+        "knee_status": "N/A",
+        "plank_status": "N/A",
+        "pose_status": "N/A",
     }
 
     for key, value in defaults.items():

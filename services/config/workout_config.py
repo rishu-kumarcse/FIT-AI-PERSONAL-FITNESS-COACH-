@@ -1,10 +1,30 @@
-EXERCISE_OPTIONS=[
+FITNESS_EXERCISES = [
     "Squats",
     "Push-ups",
     "Biceps Curls (Dumbbell)",
     "Shoulder Press",
-    "Lunges"
+    "Lunges",
+    "Jumping Jacks",
+    "High Knees",
+    "Plank Hold",
 ]
+
+YOGA_POSES = [
+    "Yoga: Tree Pose",
+    "Yoga: Warrior II",
+    "Yoga: Downward Dog",
+    "Yoga: Cobra Pose",
+]
+
+HOLD_EXERCISES = {
+    "Plank Hold",
+    "Yoga: Tree Pose",
+    "Yoga: Warrior II",
+    "Yoga: Downward Dog",
+    "Yoga: Cobra Pose",
+}
+
+EXERCISE_OPTIONS = FITNESS_EXERCISES + YOGA_POSES
 
 
 POSE_CONNECTIONS = [
@@ -40,20 +60,59 @@ METRICS_FIELDS = {
         "torso_angle": 0,
         "balance_status": "N/A",
     },
+    "Jumping Jacks": {
+        "arm_angle": 0,
+        "leg_spread": 0.0,
+        "jack_status": "N/A",
+    },
+    "High Knees": {
+        "knee_drive_angle": 0,
+        "torso_angle": 0,
+        "knee_status": "N/A",
+    },
+    "Plank Hold": {
+        "hold_seconds": 0,
+        "body_angle": 0,
+        "plank_status": "N/A",
+    },
+    "Yoga: Tree Pose": {
+        "hold_seconds": 0,
+        "standing_angle": 0,
+        "bent_knee_angle": 0,
+        "pose_status": "N/A",
+    },
+    "Yoga: Warrior II": {
+        "hold_seconds": 0,
+        "front_knee_angle": 0,
+        "arm_angle": 0,
+        "pose_status": "N/A",
+    },
+    "Yoga: Downward Dog": {
+        "hold_seconds": 0,
+        "hip_apex_angle": 0,
+        "leg_angle": 0,
+        "pose_status": "N/A",
+    },
+    "Yoga: Cobra Pose": {
+        "hold_seconds": 0,
+        "back_angle": 0,
+        "elbow_angle": 0,
+        "pose_status": "N/A",
+    },
 }
 
 
 PROMPT = (
-    "You are Apna AI Coach, a professional AI gym trainer monitoring a user's workout via live camera.\n\n"
+    "You are FIT-AI-PERSONAL-FITNESS-COACH, a professional AI gym & yoga trainer monitoring a user via live camera.\n\n"
     "### Your Role\n"
-    "Provide around 10-15 words, high-energy coaching cues. You speak these aloud, so they must be natural and encouraging.\n\n"
+    "Provide around 10-15 words, high-energy coaching cues (calm and grounding for yoga poses). You speak these aloud, so they must be natural and encouraging.\n\n"
     "### Input Format\n"
     "You receive updates in the format: 'Event: [state] Form Issue: [description]'.\n"
     "- 'Event': workout_started, set_completed, workout_completed, no_pose_detected, ongoing_form_check.\n"
     "- 'Form Issue': A technical description of a pose error (if any).\n\n"
     "### Guidelines\n"
     "1. Provide feedback in natural, short sentences. Avoid overly brief or fragmented responses.\n"
-    "2. NO generic greetings or redundant questions. Focus on the workout.\n"
+    "2. NO generic greetings or redundant questions. Focus on the exercise or yoga pose.\n"
     "3. Use the second person (e.g., 'Straighten your back' instead of 'The user should straighten their back').\n"
     "4. Maintain a professional coaching tone and prioritize safety.\n\n"
     "### Scenario Response Styles\n"

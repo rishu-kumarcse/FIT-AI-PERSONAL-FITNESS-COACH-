@@ -61,6 +61,46 @@ class VoicePipeline:
             if balance == "OFF BALANCE":
                 return "The user is losing balance during the lunge — feet should be hip-width apart."
 
+        elif exercise == "Jumping Jacks":
+            status = metrics.get("jack_status", "")
+            if status == "RAISE ARMS":
+                return "Encourage the user to raise both arms fully overhead."
+            if status == "WIDEN FEET":
+                return "Encourage the user to jump their feet wider apart."
+
+        elif exercise == "High Knees":
+            status = metrics.get("knee_status", "")
+            if status == "STAND TALL":
+                return "Remind the user to keep their torso tall and upright."
+            if status == "DRIVE HIGHER":
+                return "Encourage the user to drive their knees higher toward hip height."
+
+        elif exercise == "Plank Hold":
+            status = metrics.get("plank_status", "")
+            if status == "SAGGING":
+                return "Hips are sagging in the plank — brace the core and squeeze glutes."
+            if status == "PIKED UP":
+                return "Hips are too high in the plank — lower into a straight line."
+
+        elif exercise.startswith("Yoga: "):
+            status = metrics.get("pose_status", "")
+            issue_map = {
+                "LEVEL SHOULDERS": "Gently level the shoulders and soften the gaze in Tree Pose.",
+                "STRAIGHTEN LEG": "Straighten the standing leg gently without locking the knee.",
+                "LIFT FOOT": "Lift the resting foot onto the ankle, calf, or inner thigh.",
+                "BEND FRONT KNEE": "Sink slightly deeper into the front knee toward ninety degrees.",
+                "STRAIGHTEN BACK": "Extend the back leg strongly and press through the outer heel.",
+                "LEVEL ARMS": "Lift and reach both arms evenly parallel to the floor.",
+                "LIFT HIPS HIGH": "Send the hips up and back into a clean inverted V shape.",
+                "LENGTHEN LEGS": "Lengthen through the hamstrings while keeping the spine long.",
+                "PRESS CHEST BACK": "Press the chest gently toward the thighs and relax the neck.",
+                "LIFT CHEST": "Lift the chest slightly while keeping shoulders away from ears.",
+                "SOFTEN ARCH": "Ease the back arch slightly and breathe calmly into the belly.",
+                "PRESS UP GENTLY": "Press lightly through palms to open the chest in Cobra Pose.",
+            }
+            if status in issue_map:
+                return issue_map[status]
+
         return None
 
     def process_event(self, event, exercise, metrics):
