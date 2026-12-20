@@ -65,113 +65,177 @@ def _get_env_or_secret(name: str) -> str:
     return ""
 
 
-def _get_turn_table() -> dict:
-    try:
-        if hasattr(st, "secrets") and "turn_credentials" in st.secrets:
-            tbl = st.secrets["turn_credentials"]
-            return {
-                "url": str(tbl.get("url", "")).strip(),
-                "username": str(tbl.get("username", "")).strip(),
-                "password": str(tbl.get("password", "")).strip(),
-            }
-    except Exception:
-        pass
-    return {"url": "", "username": "", "password": ""}
+def _default_stun_servers() -> list[dict]:
+    return [
+        {
+            "urls": [
+                "stun:stun.l.google.com:19302",
+                "stun:stun1.l.google.com:19302",
+                "stun:stun2.l.google.com:19302",
+                "stun:stun.relay.metered.ca:80",
+            ]
+        }
+    ]
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _fetch_metered_ice_servers(app_name: str, api_key: str) -> list[dict]:
-    host = app_name if "." in app_name else f"{app_name}.metered.live"
-    url = f"https://{host}/api/v1/turn/credentials?apiKey={api_key}"
-    try:
-        with urllib.request.urlopen(url, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            if isinstance(data, list) and data:
-                return data
-    except Exception as exc:
-        logger.warning("Failed to fetch Metered TURN credentials: %s", exc)
-    return []
+def _fetch_metered_ice_servers(domain: str, api_key: str) -> list[dict]:
+    url = f"https://{domain.strip().rstrip('/')}/api/v1/turn/credentials?apiKey={api_key}"
+    with urllib.request.urlopen(url, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        return data if isinstance(data, list) else []
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_twilio_ice_servers(account_sid: str, auth_token: str) -> list[dict]:
     url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Tokens.json"
-    token = base64.b64encode(f"{account_sid}:{auth_token}".encode("utf-8")).decode("ascii")
+    creds = base64.b64encode(f"{account_sid}:{auth_token}".encode("utf-8")).decode("ascii")
     req = urllib.request.Request(
         url,
         data=b"",
-        headers={"Authorization": f"Basic {token}"},
+        headers={"Authorization": f"Basic {creds}"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            servers = data.get("ice_servers")
-            if isinstance(servers, list) and servers:
-                return servers
-    except Exception as exc:
-        logger.warning("Failed to fetch Twilio TURN credentials: %s", exc)
-    return []
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        servers = data.get("ice_servers", [])
+        return servers if isinstance(servers, list) else []
 
 
-def get_rtc_configuration() -> tuple[dict, bool]:
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_cloudflare_ice_servers(key_id: str, api_token: str) -> list[dict]:
+    url = f"https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"ttl": 86400}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        server = data.get("iceServers")
+        if isinstance(server, list):
+            return server
+        if isinstance(server, dict):
+            return [server]
+        return []
+
+
+def has_turn_configured() -> bool:
+    return bool(
+        _get_env_or_secret("TURN_URL")
+        or (_get_env_or_secret("METERED_DOMAIN") and _get_env_or_secret("METERED_API_KEY"))
+        or (_get_env_or_secret("TWILIO_ACCOUNT_SID") and _get_env_or_secret("TWILIO_AUTH_TOKEN"))
+        or (_get_env_or_secret("CLOUDFLARE_TURN_KEY_ID") and _get_env_or_secret("CLOUDFLARE_TURN_API_TOKEN"))
+    )
+
+
+def get_turn_provider_label() -> str:
+    if _get_env_or_secret("TURN_URL"):
+        return "CUSTOM TURN"
+    if _get_env_or_secret("METERED_DOMAIN") and _get_env_or_secret("METERED_API_KEY"):
+        return "METERED TURN"
+    if _get_env_or_secret("TWILIO_ACCOUNT_SID") and _get_env_or_secret("TWILIO_AUTH_TOKEN"):
+        return "TWILIO TURN"
+    if _get_env_or_secret("CLOUDFLARE_TURN_KEY_ID") and _get_env_or_secret("CLOUDFLARE_TURN_API_TOKEN"):
+        return "CLOUDFLARE TURN"
+    return "STUN ONLY"
+
+
+def get_rtc_configuration() -> dict:
     """
-    Build WebRTC rtc_configuration from environment / Streamlit secrets.
-    Supports:
-      1. Metered.ca TURN API: METERED_APP_NAME + METERED_API_KEY
-      2. Twilio NTS API:      TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN
-      3. Direct TURN vars:    TURN_URL (comma-separated allowed) + TURN_USER + TURN_PASSWORD
-      4. TOML table:          [turn_credentials] with url, username, password
-    Returns (rtc_config_dict, has_turn_relay).
+    Build WebRTC iceServers configuration for both localhost and Streamlit Community Cloud.
+    Automatically loads TURN relay credentials when configured via env/secrets.
     """
-    ice_servers: list[dict] = [
-        {
-            "urls": [
-                "stun:stun.l.google.com:19302",
-                "stun:stun1.l.google.com:19302",
-                "stun:stun.cloudflare.com:3478",
-            ]
-        }
-    ]
-    has_turn = False
+    ice_servers = _default_stun_servers()
 
-    # 1. Metered.ca dynamic TURN
-    m_app = _get_env_or_secret("METERED_APP_NAME")
-    m_key = _get_env_or_secret("METERED_API_KEY")
-    if m_app and m_key:
-        fetched = _fetch_metered_ice_servers(m_app, m_key)
-        if fetched:
-            ice_servers.extend(fetched)
-            has_turn = True
-
-    # 2. Twilio Network Traversal Service
-    t_sid = _get_env_or_secret("TWILIO_ACCOUNT_SID")
-    t_tok = _get_env_or_secret("TWILIO_AUTH_TOKEN")
-    if not has_turn and t_sid and t_tok:
-        fetched = _fetch_twilio_ice_servers(t_sid, t_tok)
-        if fetched:
-            ice_servers.extend(fetched)
-            has_turn = True
-
-    # 3. Manual TURN_URL / TURN_USER / TURN_PASSWORD
+    # 1. Explicit custom TURN server
     turn_url = _get_env_or_secret("TURN_URL")
-    turn_user = _get_env_or_secret("TURN_USER")
-    turn_pass = _get_env_or_secret("TURN_PASSWORD")
-    if not turn_url:
-        tbl = _get_turn_table()
-        turn_url = tbl["url"]
-        turn_user = turn_user or tbl["username"]
-        turn_pass = turn_pass or tbl["password"]
-
     if turn_url:
-        urls = [u.strip() for u in turn_url.split(",") if u.strip()]
-        if urls:
-            entry: dict = {"urls": urls}
-            if turn_user:
-                entry["username"] = turn_user
-            if turn_pass:
-                entry["credential"] = turn_pass
-            ice_servers.append(entry)
-            has_turn = True
+        server = {"urls": [u.strip() for u in turn_url.split(",") if u.strip()]}
+        turn_user = _get_env_or_secret("TURN_USER")
+        turn_pass = _get_env_or_secret("TURN_PASSWORD")
+        if turn_user:
+            server["username"] = turn_user
+        if turn_pass:
+            server["credential"] = turn_pass
+        ice_servers.append(server)
+        return {"iceServers": ice_servers}
 
-    return {"iceServers": ice_servers}, has_turn
+    # 2. Metered.ca TURN (free tier friendly)
+    metered_domain = _get_env_or_secret("METERED_DOMAIN")
+    metered_key = _get_env_or_secret("METERED_API_KEY")
+    if metered_domain and metered_key:
+        try:
+            fetched = _fetch_metered_ice_servers(metered_domain, metered_key)
+            if fetched:
+                return {"iceServers": fetched}
+        except Exception as exc:
+            logger.warning("Metered TURN lookup failed: %s", exc)
+
+    # 3. Twilio Network Traversal Service
+    twilio_sid = _get_env_or_secret("TWILIO_ACCOUNT_SID")
+    twilio_token = _get_env_or_secret("TWILIO_AUTH_TOKEN")
+    if twilio_sid and twilio_token:
+        try:
+            fetched = _fetch_twilio_ice_servers(twilio_sid, twilio_token)
+            if fetched:
+                return {"iceServers": fetched}
+        except Exception as exc:
+            logger.warning("Twilio TURN lookup failed: %s", exc)
+
+    # 4. Cloudflare Calls TURN
+    cf_id = _get_env_or_secret("CLOUDFLARE_TURN_KEY_ID")
+    cf_token = _get_env_or_secret("CLOUDFLARE_TURN_API_TOKEN")
+    if cf_id and cf_token:
+        try:
+            fetched = _fetch_cloudflare_ice_servers(cf_id, cf_token)
+            if fetched:
+                return {"iceServers": ice_servers + fetched}
+        except Exception as exc:
+            logger.warning("Cloudflare TURN lookup failed: %s", exc)
+
+    return {"iceServers": ice_servers}
+
+
+def get_media_constraints() -> dict:
+    """Lighter video profile that stays smooth on Streamlit Community Cloud CPUs."""
+    return {
+        "video": {
+            "width": {"ideal": 640},
+            "height": {"ideal": 480},
+            "frameRate": {"ideal": 15, "max": 24},
+        },
+        "audio": False,
+    }
+
+
+def render_cloud_camera_help() -> None:
+    """Show a concise diagnostic expander when WebRTC is running on STUN only."""
+    if has_turn_configured():
+        st.caption(f"WebRTC Relay: **{get_turn_provider_label()}** active")
+        return
+
+    with st.expander("Camera not connecting on Streamlit Cloud? (Fix with TURN or Snapshot Mode)", expanded=False):
+        st.markdown(
+            "Streamlit Cloud runs behind a strict firewall where **STUN alone often fails** "
+            "(even though it works on `localhost`). You have two instant options:\n\n"
+            "1. **Switch above to `Snapshot Mode (Cloud Safe)`** — works immediately over HTTPS on every device and network.\n"
+            "2. **Enable Live Stream on Cloud with a free TURN relay** — add **one** of these to Streamlit Cloud **App Settings → Secrets**:"
+        )
+        st.code(
+            "# Option A: Metered.ca (free 20 GB/mo)\n"
+            'METERED_DOMAIN = "yourapp.metered.live"\n'
+            'METERED_API_KEY = "your_api_key"\n\n'
+            "# Option B: Twilio NTS\n"
+            'TWILIO_ACCOUNT_SID = "ACxxxxxxxx"\n'
+            'TWILIO_AUTH_TOKEN = "your_auth_token"\n\n'
+            "# Option C: Custom TURN\n"
+            'TURN_URL = "turn:global.relay.metered.ca:80"\n'
+            'TURN_USER = "username"\n'
+            'TURN_PASSWORD = "password"',
+            language="toml",
+        )

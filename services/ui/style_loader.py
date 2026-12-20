@@ -34,7 +34,8 @@ def inject_local_font(font_path, font_name):
 
 
 def inject_webrtc_styles():
-    font_path = os.path.join(os.getcwd(), "static", "AdobeClean.otf")
+    from pathlib import Path
+    font_path = str(Path(__file__).resolve().parent.parent.parent / "static" / "AdobeClean.otf")
     font_face_css = ""
 
     if os.path.exists(font_path):

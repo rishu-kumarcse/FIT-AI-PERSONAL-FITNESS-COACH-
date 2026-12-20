@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 import cv2
 import av
 import numpy as np
 import mediapipe as mp
+import streamlit as st
 import threading
 from streamlit_webrtc import VideoProcessorBase
 from mediapipe.tasks import python
@@ -58,15 +60,85 @@ def _status_color(value):
     return _BGR_VOLT
 
 
+_MODEL_PATH = str(
+    Path(__file__).resolve().parent.parent.parent / "ml_models" / "pose_landmarker_full.task"
+)
+
+
+def _build_detectors():
+    return {
+        "Squats": SquatDetector(),
+        "Push-ups": PushUpDetector(),
+        "Biceps Curls (Dumbbell)": BicepsCurlDetector(),
+        "Shoulder Press": ShoulderPressDetector(),
+        "Lunges": LungesDetector(),
+        "Jumping Jacks": JumpingJacksDetector(),
+        "High Knees": HighKneesDetector(),
+        "Plank Hold": PlankHoldDetector(),
+        "Yoga: Tree Pose": TreePoseDetector(),
+        "Yoga: Warrior II": WarriorIIDetector(),
+        "Yoga: Downward Dog": DownwardDogDetector(),
+        "Yoga: Cobra Pose": CobraPoseDetector(),
+    }
+
+
+@st.cache_resource
+def _get_image_landmarker():
+    base_option = python.BaseOptions(
+        model_asset_path=_MODEL_PATH,
+        delegate=python.BaseOptions.Delegate.CPU,
+    )
+    options = vision.PoseLandmarkerOptions(
+        base_options=base_option,
+        running_mode=vision.RunningMode.IMAGE,
+        min_pose_detection_confidence=0.6,
+        min_pose_presence_confidence=0.6,
+        min_tracking_confidence=0.6,
+        output_segmentation_masks=False,
+    )
+    return vision.PoseLandmarker.create_from_options(options)
+
+
+def analyze_snapshot_frame(rgb_image: np.ndarray, exercise_type: str) -> tuple[np.ndarray, dict]:
+    """
+    Run MediaPipe PoseLandmarker on a single RGB image (from st.camera_input).
+    Works over pure HTTPS on Streamlit Community Cloud with zero WebRTC/TURN needed.
+    Returns (annotated_rgb_image, metrics_dict).
+    """
+    image_bgr = cv2.cvtColor(np.asarray(rgb_image, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+    landmarker = _get_image_landmarker()
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.asarray(rgb_image, dtype=np.uint8))
+    result = landmarker.detect(mp_image)
+
+    helper = VideoProcessorClass.__new__(VideoProcessorClass)
+    detectors = _build_detectors()
+
+    if result.pose_landmarks:
+        landmarks = result.pose_landmarks[0]
+        helper._draw_skeleton(image_bgr, landmarks)
+        detector = detectors.get(exercise_type)
+        if detector:
+            metrics = detector.process(landmarks)
+            metrics["pose_detected"] = True
+            helper._draw_overlays(image_bgr, metrics, exercise_type)
+        else:
+            metrics = {"pose_detected": True}
+    else:
+        helper._draw_no_pose_warnings(image_bgr)
+        metrics = {"pose_detected": False}
+
+    annotated_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+    return annotated_rgb, metrics
+
+
 class VideoProcessorClass(VideoProcessorBase):
     def __init__(self):
         self._lock = threading.Lock()
         self._latest_metrics = None
         self._exercise_type = "Squats"
 
-        model_path = os.path.join(os.getcwd(), "ml_models", "pose_landmarker_full.task")
         base_option = python.BaseOptions(
-            model_asset_path=model_path,
+            model_asset_path=_MODEL_PATH,
             delegate=python.BaseOptions.Delegate.CPU,
         )
 
@@ -80,21 +152,7 @@ class VideoProcessorClass(VideoProcessorBase):
         )
 
         self._landmarker = vision.PoseLandmarker.create_from_options(options)
-
-        self._detectors = {
-            "Squats": SquatDetector(),
-            "Push-ups": PushUpDetector(),
-            "Biceps Curls (Dumbbell)": BicepsCurlDetector(),
-            "Shoulder Press": ShoulderPressDetector(),
-            "Lunges": LungesDetector(),
-            "Jumping Jacks": JumpingJacksDetector(),
-            "High Knees": HighKneesDetector(),
-            "Plank Hold": PlankHoldDetector(),
-            "Yoga: Tree Pose": TreePoseDetector(),
-            "Yoga: Warrior II": WarriorIIDetector(),
-            "Yoga: Downward Dog": DownwardDogDetector(),
-            "Yoga: Cobra Pose": CobraPoseDetector(),
-        }
+        self._detectors = _build_detectors()
 
         self._frame_timestamps_ms = 0
 
@@ -326,40 +384,3 @@ class VideoProcessorClass(VideoProcessorBase):
                     self._latest_metrics = {"pose_detected": False}
 
         return av.VideoFrame.from_ndarray(image, format="bgr24")
-
-
-def analyze_snapshot_bytes(image_bytes: bytes, exercise_type: str):
-    """
-    Analyze a single HTTPS camera snapshot (no WebRTC/TURN required).
-    Returns (annotated_rgb_ndarray, metrics_dict).
-    """
-    np_buf = np.frombuffer(image_bytes, dtype=np.uint8)
-    bgr = cv2.imdecode(np_buf, cv2.IMREAD_COLOR)
-    if bgr is None:
-        return None, {"pose_detected": False}
-
-    vp = VideoProcessorClass()
-    vp.set_exercise(exercise_type)
-    try:
-        mp_image = mp.Image(
-            image_format=mp.ImageFormat.SRGB,
-            data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
-        )
-        result = vp._landmarker.detect_for_video(mp_image, 30)
-
-        if result.pose_landmarks:
-            landmarks = result.pose_landmarks[0]
-            vp._draw_skeleton(bgr, landmarks)
-            detector = vp._detectors.get(exercise_type)
-            metrics = detector.process(landmarks) if detector else {}
-            metrics["pose_detected"] = True
-            if detector:
-                vp._draw_overlays(bgr, metrics, exercise_type)
-        else:
-            vp._draw_no_pose_warnings(bgr)
-            metrics = {"pose_detected": False}
-    finally:
-        vp._landmarker.close()
-
-    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-    return rgb, metrics

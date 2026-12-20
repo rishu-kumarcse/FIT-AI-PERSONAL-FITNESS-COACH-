@@ -1,7 +1,10 @@
 import html
 import os
+from pathlib import Path
 import time
+import numpy as np
 import pandas as pd
+from PIL import Image
 import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
@@ -28,9 +31,14 @@ from services.ui.style_loader import inject_local_font, inject_webrtc_styles, lo
 from services.ui.yoga_view import render_yoga_studio
 from services.vision.exercise_video_processor import (
     VideoProcessorClass,
-    analyze_snapshot_bytes,
+    analyze_snapshot_frame,
 )
-from services.vision.webrtc_patch import get_rtc_configuration, patch_webrtc_shutdown
+from services.vision.webrtc_patch import (
+    get_media_constraints,
+    get_rtc_configuration,
+    patch_webrtc_shutdown,
+    render_cloud_camera_help,
+)
 
 patch_webrtc_shutdown()
 
@@ -342,8 +350,9 @@ def main():
         layout="wide",
     )
 
-    load_css(os.path.join(os.getcwd(), "static", "style.css"))
-    inject_local_font(os.path.join(os.getcwd(), "static", "AdobeClean.otf"), "AdobeClean")
+    _base_dir = Path(__file__).resolve().parent
+    load_css(str(_base_dir / "static" / "style.css"))
+    inject_local_font(str(_base_dir / "static" / "AdobeClean.otf"), "AdobeClean")
 
     init_db()
 
@@ -650,7 +659,15 @@ def main():
         target_sets = int(st.session_state.get("target_sets", 0) or 0)
         reps_per_set = int(st.session_state.get("reps_per_set", 0) or 0)
 
+        cam_mode = st.radio(
+            "Camera Mode",
+            ["Live Stream (WebRTC)", "Snapshot Mode (Cloud Safe)"],
+            horizontal=True,
+            key="coach_camera_mode",
+        )
+
         col_cam, col_tele = st.columns([1.68, 1], gap="medium")
+        context = None
 
         with col_cam:
             st.markdown(
@@ -661,58 +678,37 @@ def main():
                 unsafe_allow_html=True,
             )
 
-            rtc_cfg, has_turn = get_rtc_configuration()
-            if not has_turn:
-                with st.expander("Cloud camera taking long? Enable free TURN relay or use Snapshot Mode", expanded=False):
-                    st.caption(
-                        "On **Streamlit Community Cloud**, direct WebRTC needs a **TURN relay** to pass cloud NAT/firewalls. "
-                        "Add a free **Metered.ca** (or Twilio / Coturn) key under **App Settings → Secrets**:"
-                    )
-                    st.code(
-                        'METERED_APP_NAME = "your-app-name"\n'
-                        'METERED_API_KEY  = "your-metered-api-key"\n\n'
-                        '# OR Twilio:\n'
-                        '# TWILIO_ACCOUNT_SID = "AC..."\n'
-                        '# TWILIO_AUTH_TOKEN  = "..."\n\n'
-                        '# OR manual TURN:\n'
-                        '# TURN_URL      = "turn:host:3478"\n'
-                        '# TURN_USER     = "user"\n'
-                        '# TURN_PASSWORD = "pass"',
-                        language="toml",
-                    )
-
-            context = webrtc_streamer(
-                key="exercise-analysis",
-                mode=WebRtcMode.SENDRECV,
-                video_processor_factory=VideoProcessorClass,
-                rtc_configuration=rtc_cfg,
-                media_stream_constraints={"video": True, "audio": False},
-                async_processing=True,
-            )
-
-            st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
-
-            sync_metrics_update(context)
-            inject_webrtc_styles()
-
-            with st.expander("Instant Form Check — Snapshot Mode (Works Without TURN/WebRTC)", expanded=False):
-                snap = st.camera_input("Take a pose snapshot", key="coach_snap_input")
+            if cam_mode == "Live Stream (WebRTC)":
+                context = webrtc_streamer(
+                    key="exercise-analysis",
+                    mode=WebRtcMode.SENDRECV,
+                    video_processor_factory=VideoProcessorClass,
+                    rtc_configuration=get_rtc_configuration(),
+                    media_stream_constraints=get_media_constraints(),
+                    async_processing=True,
+                )
+                st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
+                sync_metrics_update(context)
+                inject_webrtc_styles()
+                render_cloud_camera_help()
+            else:
+                snap = st.camera_input("Capture pose frame for instant AI analysis", key="coach_snapshot")
+                st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
                 if snap is not None:
-                    rgb_img, snap_metrics = analyze_snapshot_bytes(snap.getvalue(), exercise)
-                    if rgb_img is not None:
-                        st.image(rgb_img, caption=f"{exercise} — Pose Analysis", width="stretch")
-                        if snap_metrics.get("pose_detected"):
-                            for mk, mv in snap_metrics.items():
-                                if mk not in ("reps", "pose_detected"):
-                                    st.session_state[mk] = mv
-                        else:
-                            st.warning("No full pose detected — step back slightly and face the camera.")
+                    rgb = np.array(Image.open(snap).convert("RGB"))
+                    annotated, snap_metrics = analyze_snapshot_frame(rgb, exercise)
+                    for mk, mv in snap_metrics.items():
+                        if mk != "reps":
+                            st.session_state[mk] = mv
+                    st.image(annotated, caption=f"AI Pose Check — {exercise}", width="stretch")
+                    if not snap_metrics.get("pose_detected"):
+                        st.warning("No full pose detected — step back slightly so your body is inside the frame.")
 
         with col_tele:
             _render_telemetry_panel(exercise)
 
-        if context.state.playing:
-            time.sleep(0.25)
+        if context is not None and context.state.playing:
+            time.sleep(0.5)
             st.rerun()
 
     _render_session_log()
