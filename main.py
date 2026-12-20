@@ -27,6 +27,9 @@ from services.ui.nutrition_view import render_nutrition_chatbot
 from services.ui.style_loader import inject_local_font, inject_webrtc_styles, load_css
 from services.ui.yoga_view import render_yoga_studio
 from services.vision.exercise_video_processor import VideoProcessorClass
+from services.vision.webrtc_patch import get_rtc_configuration, patch_webrtc_shutdown
+
+patch_webrtc_shutdown()
 
 
 APP_NAME = "FIT-AI-PERSONAL-FITNESS-COACH"
@@ -659,7 +662,7 @@ def main():
                 key="exercise-analysis",
                 mode=WebRtcMode.SENDRECV,
                 video_processor_factory=VideoProcessorClass,
-                rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
+                rtc_configuration=get_rtc_configuration(),
                 media_stream_constraints={"video": True, "audio": False},
                 async_processing=True,
             )

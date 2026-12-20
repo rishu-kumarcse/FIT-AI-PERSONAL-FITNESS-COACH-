@@ -10,6 +10,9 @@ from services.tracking.metrics import sync_metrics_update
 from services.ui.exercise_guide import EXERCISE_GUIDES
 from services.ui.style_loader import inject_webrtc_styles
 from services.vision.exercise_video_processor import VideoProcessorClass
+from services.vision.webrtc_patch import get_rtc_configuration, patch_webrtc_shutdown
+
+patch_webrtc_shutdown()
 
 
 SANSKRIT_NAMES = {
@@ -371,7 +374,7 @@ def render_yoga_studio():
                 key="yoga-analysis",
                 mode=WebRtcMode.SENDRECV,
                 video_processor_factory=VideoProcessorClass,
-                rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
+                rtc_configuration=get_rtc_configuration(),
                 media_stream_constraints={"video": True, "audio": False},
                 async_processing=True,
             )
