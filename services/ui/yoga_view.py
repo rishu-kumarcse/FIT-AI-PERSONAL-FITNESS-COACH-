@@ -9,7 +9,10 @@ from services.persistence.exercise_repository import get_users_exercises
 from services.tracking.metrics import sync_metrics_update
 from services.ui.exercise_guide import EXERCISE_GUIDES
 from services.ui.style_loader import inject_webrtc_styles
-from services.vision.exercise_video_processor import VideoProcessorClass
+from services.vision.exercise_video_processor import (
+    VideoProcessorClass,
+    analyze_snapshot_bytes,
+)
 from services.vision.webrtc_patch import get_rtc_configuration, patch_webrtc_shutdown
 
 patch_webrtc_shutdown()
@@ -370,17 +373,39 @@ def render_yoga_studio():
                 f'</div>',
                 unsafe_allow_html=True,
             )
+            rtc_cfg, has_turn = get_rtc_configuration()
+            if not has_turn:
+                with st.expander("Cloud camera taking long? Enable free TURN relay or use Snapshot Mode", expanded=False):
+                    st.caption(
+                        "On **Streamlit Community Cloud**, WebRTC needs a **TURN relay** secret (`METERED_APP_NAME` + "
+                        "`METERED_API_KEY`, `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, or `TURN_URL`). "
+                        "You can also use **Snapshot Mode** below without TURN."
+                    )
+
             context = webrtc_streamer(
                 key="yoga-analysis",
                 mode=WebRtcMode.SENDRECV,
                 video_processor_factory=VideoProcessorClass,
-                rtc_configuration=get_rtc_configuration(),
+                rtc_configuration=rtc_cfg,
                 media_stream_constraints={"video": True, "audio": False},
                 async_processing=True,
             )
             st.markdown('<div class="cam-footer-bar" style="background:linear-gradient(90deg,#f5a623,#ff6b4a,transparent);"></div>', unsafe_allow_html=True)
             sync_metrics_update(context)
             inject_webrtc_styles()
+
+            with st.expander("Instant Alignment Check — Snapshot Mode (Works Without TURN/WebRTC)", expanded=False):
+                ysnap = st.camera_input("Take an asana snapshot", key="yoga_snap_input")
+                if ysnap is not None:
+                    rgb_img, snap_metrics = analyze_snapshot_bytes(ysnap.getvalue(), active_pose)
+                    if rgb_img is not None:
+                        st.image(rgb_img, caption=f"{active_pose.replace('Yoga: ', '')} — Alignment Analysis", width="stretch")
+                        if snap_metrics.get("pose_detected"):
+                            for mk, mv in snap_metrics.items():
+                                if mk not in ("reps", "pose_detected"):
+                                    st.session_state[mk] = mv
+                        else:
+                            st.warning("No full pose detected — step back slightly so your full body fits in frame.")
 
         with col_tele:
             _render_yoga_telemetry(active_pose)

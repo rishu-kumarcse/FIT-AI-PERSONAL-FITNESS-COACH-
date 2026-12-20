@@ -326,3 +326,40 @@ class VideoProcessorClass(VideoProcessorBase):
                     self._latest_metrics = {"pose_detected": False}
 
         return av.VideoFrame.from_ndarray(image, format="bgr24")
+
+
+def analyze_snapshot_bytes(image_bytes: bytes, exercise_type: str):
+    """
+    Analyze a single HTTPS camera snapshot (no WebRTC/TURN required).
+    Returns (annotated_rgb_ndarray, metrics_dict).
+    """
+    np_buf = np.frombuffer(image_bytes, dtype=np.uint8)
+    bgr = cv2.imdecode(np_buf, cv2.IMREAD_COLOR)
+    if bgr is None:
+        return None, {"pose_detected": False}
+
+    vp = VideoProcessorClass()
+    vp.set_exercise(exercise_type)
+    try:
+        mp_image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
+        )
+        result = vp._landmarker.detect_for_video(mp_image, 30)
+
+        if result.pose_landmarks:
+            landmarks = result.pose_landmarks[0]
+            vp._draw_skeleton(bgr, landmarks)
+            detector = vp._detectors.get(exercise_type)
+            metrics = detector.process(landmarks) if detector else {}
+            metrics["pose_detected"] = True
+            if detector:
+                vp._draw_overlays(bgr, metrics, exercise_type)
+        else:
+            vp._draw_no_pose_warnings(bgr)
+            metrics = {"pose_detected": False}
+    finally:
+        vp._landmarker.close()
+
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    return rgb, metrics

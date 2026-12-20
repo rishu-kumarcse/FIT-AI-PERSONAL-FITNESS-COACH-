@@ -26,7 +26,10 @@ from services.ui.exercise_guide import render_exercise_guide
 from services.ui.nutrition_view import render_nutrition_chatbot
 from services.ui.style_loader import inject_local_font, inject_webrtc_styles, load_css
 from services.ui.yoga_view import render_yoga_studio
-from services.vision.exercise_video_processor import VideoProcessorClass
+from services.vision.exercise_video_processor import (
+    VideoProcessorClass,
+    analyze_snapshot_bytes,
+)
 from services.vision.webrtc_patch import get_rtc_configuration, patch_webrtc_shutdown
 
 patch_webrtc_shutdown()
@@ -658,11 +661,31 @@ def main():
                 unsafe_allow_html=True,
             )
 
+            rtc_cfg, has_turn = get_rtc_configuration()
+            if not has_turn:
+                with st.expander("Cloud camera taking long? Enable free TURN relay or use Snapshot Mode", expanded=False):
+                    st.caption(
+                        "On **Streamlit Community Cloud**, direct WebRTC needs a **TURN relay** to pass cloud NAT/firewalls. "
+                        "Add a free **Metered.ca** (or Twilio / Coturn) key under **App Settings → Secrets**:"
+                    )
+                    st.code(
+                        'METERED_APP_NAME = "your-app-name"\n'
+                        'METERED_API_KEY  = "your-metered-api-key"\n\n'
+                        '# OR Twilio:\n'
+                        '# TWILIO_ACCOUNT_SID = "AC..."\n'
+                        '# TWILIO_AUTH_TOKEN  = "..."\n\n'
+                        '# OR manual TURN:\n'
+                        '# TURN_URL      = "turn:host:3478"\n'
+                        '# TURN_USER     = "user"\n'
+                        '# TURN_PASSWORD = "pass"',
+                        language="toml",
+                    )
+
             context = webrtc_streamer(
                 key="exercise-analysis",
                 mode=WebRtcMode.SENDRECV,
                 video_processor_factory=VideoProcessorClass,
-                rtc_configuration=get_rtc_configuration(),
+                rtc_configuration=rtc_cfg,
                 media_stream_constraints={"video": True, "audio": False},
                 async_processing=True,
             )
@@ -671,6 +694,19 @@ def main():
 
             sync_metrics_update(context)
             inject_webrtc_styles()
+
+            with st.expander("Instant Form Check — Snapshot Mode (Works Without TURN/WebRTC)", expanded=False):
+                snap = st.camera_input("Take a pose snapshot", key="coach_snap_input")
+                if snap is not None:
+                    rgb_img, snap_metrics = analyze_snapshot_bytes(snap.getvalue(), exercise)
+                    if rgb_img is not None:
+                        st.image(rgb_img, caption=f"{exercise} — Pose Analysis", width="stretch")
+                        if snap_metrics.get("pose_detected"):
+                            for mk, mv in snap_metrics.items():
+                                if mk not in ("reps", "pose_detected"):
+                                    st.session_state[mk] = mv
+                        else:
+                            st.warning("No full pose detected — step back slightly and face the camera.")
 
         with col_tele:
             _render_telemetry_panel(exercise)
