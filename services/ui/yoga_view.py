@@ -1,8 +1,6 @@
 import html
 import time
-import numpy as np
 import pandas as pd
-from PIL import Image
 import streamlit as st
 from streamlit_webrtc import WebRtcMode, webrtc_streamer
 
@@ -11,10 +9,7 @@ from services.persistence.exercise_repository import get_users_exercises
 from services.tracking.metrics import sync_metrics_update
 from services.ui.exercise_guide import EXERCISE_GUIDES
 from services.ui.style_loader import inject_webrtc_styles
-from services.vision.exercise_video_processor import (
-    VideoProcessorClass,
-    analyze_snapshot_frame,
-)
+from services.vision.exercise_video_processor import VideoProcessorClass
 from services.vision.webrtc_patch import (
     get_media_constraints,
     get_rtc_configuration,
@@ -370,15 +365,7 @@ def render_yoga_studio():
         target_sets = int(st.session_state.get("target_sets", 3) or 3)
         secs_per_set = int(st.session_state.get("reps_per_set", 30) or 30)
 
-        y_cam_mode = st.radio(
-            "Camera Mode",
-            ["Live Stream (WebRTC)", "Snapshot Mode (Cloud Safe)"],
-            horizontal=True,
-            key="yoga_camera_mode",
-        )
-
         col_cam, col_tele = st.columns([1.68, 1], gap="medium")
-        context = None
         with col_cam:
             st.markdown(
                 f'<div class="cam-header">'
@@ -387,30 +374,17 @@ def render_yoga_studio():
                 f'</div>',
                 unsafe_allow_html=True,
             )
-            if y_cam_mode == "Live Stream (WebRTC)":
-                context = webrtc_streamer(
-                    key="yoga-analysis",
-                    mode=WebRtcMode.SENDRECV,
-                    video_processor_factory=VideoProcessorClass,
-                    rtc_configuration=get_rtc_configuration(),
-                    media_stream_constraints=get_media_constraints(),
-                    async_processing=True,
-                )
-                st.markdown('<div class="cam-footer-bar" style="background:linear-gradient(90deg,#f5a623,#ff6b4a,transparent);"></div>', unsafe_allow_html=True)
-                sync_metrics_update(context)
-                inject_webrtc_styles()
-            else:
-                snap = st.camera_input("Capture pose frame for instant alignment check", key="yoga_snapshot")
-                st.markdown('<div class="cam-footer-bar" style="background:linear-gradient(90deg,#f5a623,#ff6b4a,transparent);"></div>', unsafe_allow_html=True)
-                if snap is not None:
-                    rgb = np.array(Image.open(snap).convert("RGB"))
-                    annotated, snap_metrics = analyze_snapshot_frame(rgb, active_pose)
-                    for mk, mv in snap_metrics.items():
-                        if mk != "reps":
-                            st.session_state[mk] = mv
-                    st.image(annotated, caption=f"Yoga Alignment Check — {active_pose.replace('Yoga: ', '')}", width="stretch")
-                    if not snap_metrics.get("pose_detected"):
-                        st.warning("No full pose detected — step back slightly so your full body stays visible.")
+            context = webrtc_streamer(
+                key="yoga-analysis",
+                mode=WebRtcMode.SENDRECV,
+                video_processor_factory=VideoProcessorClass,
+                rtc_configuration=get_rtc_configuration(),
+                media_stream_constraints=get_media_constraints(),
+                async_processing=True,
+            )
+            st.markdown('<div class="cam-footer-bar" style="background:linear-gradient(90deg,#f5a623,#ff6b4a,transparent);"></div>', unsafe_allow_html=True)
+            sync_metrics_update(context)
+            inject_webrtc_styles()
 
         with col_tele:
             _render_yoga_telemetry(active_pose)
@@ -418,7 +392,7 @@ def render_yoga_studio():
                 st.session_state.yoga_session_active = False
                 st.rerun()
 
-        if context is not None and context.state.playing:
+        if context.state.playing:
             time.sleep(0.5)
             st.rerun()
 

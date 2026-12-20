@@ -2,9 +2,7 @@ import html
 import os
 from pathlib import Path
 import time
-import numpy as np
 import pandas as pd
-from PIL import Image
 import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
@@ -29,10 +27,7 @@ from services.ui.exercise_guide import render_exercise_guide
 from services.ui.nutrition_view import render_nutrition_chatbot
 from services.ui.style_loader import inject_local_font, inject_webrtc_styles, load_css
 from services.ui.yoga_view import render_yoga_studio
-from services.vision.exercise_video_processor import (
-    VideoProcessorClass,
-    analyze_snapshot_frame,
-)
+from services.vision.exercise_video_processor import VideoProcessorClass
 from services.vision.webrtc_patch import (
     get_media_constraints,
     get_rtc_configuration,
@@ -658,15 +653,7 @@ def main():
         target_sets = int(st.session_state.get("target_sets", 0) or 0)
         reps_per_set = int(st.session_state.get("reps_per_set", 0) or 0)
 
-        cam_mode = st.radio(
-            "Camera Mode",
-            ["Live Stream (WebRTC)", "Snapshot Mode (Cloud Safe)"],
-            horizontal=True,
-            key="coach_camera_mode",
-        )
-
         col_cam, col_tele = st.columns([1.68, 1], gap="medium")
-        context = None
 
         with col_cam:
             st.markdown(
@@ -677,35 +664,22 @@ def main():
                 unsafe_allow_html=True,
             )
 
-            if cam_mode == "Live Stream (WebRTC)":
-                context = webrtc_streamer(
-                    key="exercise-analysis",
-                    mode=WebRtcMode.SENDRECV,
-                    video_processor_factory=VideoProcessorClass,
-                    rtc_configuration=get_rtc_configuration(),
-                    media_stream_constraints=get_media_constraints(),
-                    async_processing=True,
-                )
-                st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
-                sync_metrics_update(context)
-                inject_webrtc_styles()
-            else:
-                snap = st.camera_input("Capture pose frame for instant AI analysis", key="coach_snapshot")
-                st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
-                if snap is not None:
-                    rgb = np.array(Image.open(snap).convert("RGB"))
-                    annotated, snap_metrics = analyze_snapshot_frame(rgb, exercise)
-                    for mk, mv in snap_metrics.items():
-                        if mk != "reps":
-                            st.session_state[mk] = mv
-                    st.image(annotated, caption=f"AI Pose Check — {exercise}", width="stretch")
-                    if not snap_metrics.get("pose_detected"):
-                        st.warning("No full pose detected — step back slightly so your body is inside the frame.")
+            context = webrtc_streamer(
+                key="exercise-analysis",
+                mode=WebRtcMode.SENDRECV,
+                video_processor_factory=VideoProcessorClass,
+                rtc_configuration=get_rtc_configuration(),
+                media_stream_constraints=get_media_constraints(),
+                async_processing=True,
+            )
+            st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
+            sync_metrics_update(context)
+            inject_webrtc_styles()
 
         with col_tele:
             _render_telemetry_panel(exercise)
 
-        if context is not None and context.state.playing:
+        if context.state.playing:
             time.sleep(0.5)
             st.rerun()
 
