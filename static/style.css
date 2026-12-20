@@ -1412,6 +1412,70 @@ button[kind="primary"]:hover,
   background: var(--bg-panel) !important;
   border: 1px solid var(--border-subtle) !important;
   border-radius: 0 !important;
+  color: var(--text-main) !important;
+}
+
+[data-testid="stExpander"] details,
+[data-testid="stExpander"] summary,
+[data-testid="stExpanderDetails"] {
+  background: var(--bg-panel) !important;
+  color: var(--text-main) !important;
+}
+
+[data-testid="stExpander"] summary:hover {
+  background: var(--bg-elevated) !important;
+  color: var(--volt) !important;
+}
+
+[data-testid="stExpander"] summary svg,
+[data-testid="stExpander"] summary span {
+  color: var(--text-main) !important;
+  fill: var(--text-main) !important;
+}
+
+/* Prevent Streamlit light-mode white glare on inline code & code blocks */
+code {
+  background: rgba(255, 107, 74, 0.14) !important;
+  color: #ffb085 !important;
+  border: 1px solid rgba(255, 107, 74, 0.25) !important;
+  padding: 0.1rem 0.38rem !important;
+  border-radius: 0 !important;
+  font-family: var(--font-mono) !important;
+}
+
+[data-testid="stCodeBlock"],
+[data-testid="stCode"],
+pre {
+  background: #0b0b0d !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 0 !important;
+  color: var(--text-main) !important;
+}
+
+pre code {
+  background: transparent !important;
+  border: none !important;
+  color: var(--text-main) !important;
+  padding: 0 !important;
+}
+
+/* Keep radio & camera_input matching dark Obsidian theme */
+[data-testid="stRadio"] label,
+[data-testid="stRadio"] p {
+  color: var(--text-main) !important;
+}
+
+[data-testid="stCameraInput"] > div,
+[data-testid="stCameraInput"] section {
+  background: var(--bg-panel) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 0 !important;
+  color: var(--text-main) !important;
+}
+
+/* Force dark color scheme across native browser widgets */
+html, body, .stApp {
+  color-scheme: dark !important;
 }
 
 .nut-disclaimer {

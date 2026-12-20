@@ -37,7 +37,6 @@ from services.vision.webrtc_patch import (
     get_media_constraints,
     get_rtc_configuration,
     patch_webrtc_shutdown,
-    render_cloud_camera_help,
 )
 
 patch_webrtc_shutdown()
@@ -690,7 +689,6 @@ def main():
                 st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
                 sync_metrics_update(context)
                 inject_webrtc_styles()
-                render_cloud_camera_help()
             else:
                 snap = st.camera_input("Capture pose frame for instant AI analysis", key="coach_snapshot")
                 st.markdown('<div class="cam-footer-bar"></div>', unsafe_allow_html=True)
